@@ -1,59 +1,31 @@
-import express, { Request, Response } from "express";
-import { Pool } from "pg";
-import dotenv from "dotenv";
-import path from "path";
 
-dotenv.config({ path: path.join(process.cwd(), ".env") });
+import express, { Request, Response, } from "express";
+import config from "./config/index.js";
+import initDB, { pool } from "./config/db.js";
+import logger from "./middleware/logger.js";
+import { userRoutes } from "./modules/user/user.routes.js";
+import { authRoutes } from "./modules/auth/auth.route.js";
+
+
 
 const app = express();
-const port = 5080;
+const port = config.port;
 
 // Body parser
 app.use(express.json());
 
-// PostgreSQL connection
-const pool = new Pool({
-  connectionString: `${process.env.CONNECTION_STRING}`,
-});
 
-// Initialize DB tables
-const initDB = async () => {
-  try {
-    // Create fresh users table only if not exists
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS users(
-        id SERIAL PRIMARY KEY,
-        name VARCHAR(100) NOT NULL,
-        email VARCHAR(100) UNIQUE NOT NULL,
-        phone VARCHAR(15),
-        address TEXT,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP DEFAULT NOW()
-      )
-    `);
-
-    // Create todos table
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS todos(
-        id SERIAL PRIMARY KEY,
-        user_id INT REFERENCES users(id) ON DELETE CASCADE,
-        title VARCHAR(255) NOT NULL,
-        description TEXT,
-        completed BOOLEAN DEFAULT false,
-        due_date DATE,
-        created_at TIMESTAMP DEFAULT NOW(),
-        updated_at TIMESTAMP DEFAULT NOW()
-      )
-    `);
-
-    console.log("Database tables initialized successfully");
-  } catch (err) {
-    console.error("DB Initialization Error:", err);
-  }
-};
 
 // Call initDB
 initDB();
+
+
+
+
+
+app.get("/", logger, (req: Request, res: Response) => {
+  res.send("Hello Next Level Developers!");
+});
 
 // Root route
 app.get("/", (req: Request, res: Response) => {
@@ -61,39 +33,84 @@ app.get("/", (req: Request, res: Response) => {
 });
 
 // POST /users - insert only name + email
-app.post("/users", async (req: Request, res: Response) => {
-  const { name, email } = req.body;
+app.use('/users', userRoutes);
 
-  if (!name || !email) {
-    return res.status(400).json({
-      success: false,
-      message: "name and email are required",
-    });
-  }
+app.use('/auth', authRoutes);
+
+
+
+
+// todos crud
+app.post("/todos", async (req: Request, res: Response) => {
+  const { user_id, title } = req.body;
 
   try {
     const result = await pool.query(
-      `INSERT INTO users(name, email) VALUES($1, $2) RETURNING *`,
-      [name, email]
+      `INSERT INTO todos(user_id, title) VALUES($1, $2) RETURNING *`,
+      [user_id, title]
     );
-
-    console.log("Inserted User:", result.rows[0]);
-
-    return res.status(201).json({
+    res.status(201).json({
       success: true,
+      message: "Todo created",
       data: result.rows[0],
-      message: "User inserted successfully",
     });
   } catch (err: any) {
-    console.error("DB ERROR =>", err);
-
-    return res.status(500).json({
+    res.status(500).json({
       success: false,
-      error: "Internal Server Error",
       message: err.message,
     });
   }
 });
+
+
+
+
+
+app.get("/todos", async (req: Request, res: Response) => {
+  try {
+    const result = await pool.query(`SELECT * FROM todos`);
+
+    res.status(200).json({
+      success: true,
+      message: "todos retrieved successfully",
+      data: result.rows,
+    });
+  } catch (err: any) {
+    res.status(500).json({
+      success: false,
+      message: err.message,
+      datails: err,
+    });
+  }
+});
+
+
+
+
+
+
+
+// not found route
+
+app.use((req: Request, res: Response)=>{
+  res.status(404).json({
+    success: false,
+    message: "Route Not Found",
+    path: req.path,
+  })
+})
+
+
+
+
+
+
+
+
+
+
+
+
 
 // Start server
 app.listen(port, () => {
